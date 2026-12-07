@@ -1,0 +1,22 @@
+# Зафиксированные версии из окружения PiKVM; используется python-dotenv, пакет dotenv не нужен.
+anyio==4.16.0
+cbor2==6.3.0
+certifi==2026.10.23
+charset-normalizer==3.5.2
+colorzero==2.0
+gpiozero==2.0.1.post3
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+idna==3.20
+lgpio==0.2.2.0
+luma.core==2.6.0
+luma.oled==3.16.0
+pillow==13.0.0
+PyOTP==2.12.4
+python-dotenv==1.2.4
+python-telegram-bot==22.8
+requests==2.34.2
+smbus2==0.6.1
+typing_extensions==4.16.0
+urllib3==2.8.0
