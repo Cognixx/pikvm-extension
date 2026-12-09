@@ -1,0 +1,42 @@
+diff --git a/kvmd/plugins/hid/ch9329/__init__.py b/kvmd/plugins/hid/ch9329/__init__.py
+index 4e2be8c..cc9ffff 100644
+--- a/kvmd/plugins/hid/ch9329/__init__.py
++++ b/kvmd/plugins/hid/ch9329/__init__.py
+@@ -82,2 +82,3 @@ class Plugin(BaseHid, multiprocessing.Process):  # pylint: disable=too-many-inst
+         self.__keyboard = Keyboard()
++        self.__chip_errors = 0
+         self.__mouse = Mouse()
+@@ -210,2 +211,3 @@ class Plugin(BaseHid, multiprocessing.Process):  # pylint: disable=too-many-inst
+                 with self.__chip.connected() as conn:
++                    self.__chip_errors = 0
+                     while not (self.__stop_event.is_set() and self.__cmd_queue.qsize() == 0):
+@@ -235,4 +237,14 @@ class Plugin(BaseHid, multiprocessing.Process):  # pylint: disable=too-many-inst
+             get_logger(0).info(err)
+-            time.sleep(2)
++            self.__chip_errors += 1
++            if self.__chip_errors >= 3:
++                try:
++                    conn.xfer(b"\x00\x0F\x00")
++                except (ChipResponseError, OSError) as reset_err:
++                    get_logger(0).warning("CH9329 reset failed: %s", tools.efmt(reset_err))
++                else:
++                    get_logger(0).warning("CH9329 reset sent after three consecutive errors")
++                self.__chip_errors = 0
++            time.sleep(0.3)
+         else:
++            self.__chip_errors = 0
+             if led_byte >= 0:
+diff --git a/kvmd/plugins/hid/ch9329/chip.py b/kvmd/plugins/hid/ch9329/chip.py
+index b8631ec..0ab3eec 100644
+--- a/kvmd/plugins/hid/ch9329/chip.py
++++ b/kvmd/plugins/hid/ch9329/chip.py
+@@ -42,2 +42,5 @@ class ChipConnection:
+ 
++    def reset_input(self) -> None:
++        self.__tty.reset_input_buffer()
++
+     def __send(self, cmd: bytes) -> None:
+@@ -49,2 +52,3 @@ class ChipConnection:
+         cmd += self.__make_checksum(cmd).to_bytes(1, "big")
++        self.reset_input()
+         self.__tty.write(cmd)

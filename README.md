@@ -111,8 +111,46 @@ python -B -m unittest discover -s tests -v
 - `hoststate.py` — запрос состояния питания PiKVM и TOTP-аутентификация.
 - `proxmox.py` — запросы к API Proxmox.
 - `http_client.py` — общий HTTP-клиент для JSON API.
+- `patches/kvmd-3.291-ch9329-reset.patch` — патч восстановления CH9329 для KVMD 3.291.
 - `tests/` — модульные тесты.
 - `.env.example` — шаблон настроек без действительных секретов.
+
+## Патч восстановления CH9329 для KVMD 3.291
+
+В репозитории есть отдельный патч для исходников KVMD версии 3.291. Он очищает входной буфер UART перед отправкой команды, после трёх ошибок ответа подряд отправляет CH9329 команду RESET и заменяет двухсекундную паузу после ошибки на 0,3 секунды. Счётчик ошибок сбрасывается после успешного обмена или переподключения к чипу.
+
+Патч изменяет файлы установленного KVMD, а не это расширение. Перед применением убедитесь, что версия KVMD — именно 3.291, и сохраните оригинальные файлы. Сначала найдите путь установленного модуля:
+
+```bash
+python -c 'import kvmd.plugins.hid.ch9329.chip as chip; print(chip.__file__)'
+```
+
+Для стандартного пути `/usr/lib/python3.11/site-packages/kvmd/plugins/hid/ch9329/chip.py` корнем Python-пакетов будет `/usr/lib/python3.11/site-packages`. Подставьте фактический корень, содержащий каталог `kvmd`, в команды ниже:
+
+```bash
+KVMD_ROOT=/usr/lib/python3.11/site-packages
+sudo cp -a "$KVMD_ROOT/kvmd/plugins/hid/ch9329/chip.py" /root/chip.py.v3.291.bak
+sudo cp -a "$KVMD_ROOT/kvmd/plugins/hid/ch9329/__init__.py" /root/ch9329-init.py.v3.291.bak
+sudo patch --dry-run -d "$KVMD_ROOT" -p1 < patches/kvmd-3.291-ch9329-reset.patch
+```
+
+Если dry-run завершился без ошибок, примените тот же патч без `--dry-run` и перезапустите KVMD:
+
+```bash
+sudo patch -d "$KVMD_ROOT" -p1 < patches/kvmd-3.291-ch9329-reset.patch
+sudo systemctl restart kvmd
+sudo journalctl -u kvmd -n 50 --no-pager
+```
+
+Для отката восстановите исходные файлы и перезапустите `kvmd`:
+
+```bash
+sudo cp -a /root/chip.py.v3.291.bak "$KVMD_ROOT/kvmd/plugins/hid/ch9329/chip.py"
+sudo cp -a /root/ch9329-init.py.v3.291.bak "$KVMD_ROOT/kvmd/plugins/hid/ch9329/__init__.py"
+sudo systemctl restart kvmd
+```
+
+Обновление KVMD может заменить изменённые файлы, поэтому после обновления патч потребуется проверить и применить заново. Исправление проверено на применимость к исходникам upstream-тега [v3.291](https://github.com/pikvm/kvmd/tree/v3.291).
 
 ## Безопасность
 
