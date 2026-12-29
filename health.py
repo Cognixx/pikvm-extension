@@ -2,6 +2,7 @@
 """Мониторинг питания PiKVM и доступности Proxmox с уведомлениями в Telegram."""
 
 import asyncio
+import csv
 import logging
 import math
 import os
@@ -25,9 +26,12 @@ LABEL = {
     'DOWN': 'не отвечает',
 }
 MAX_PENDING_MESSAGES = 100
+EVENTS_CSV = os.getenv('EVENTS_CSV') or '/var/log/kvm-events.csv'
 
 log = logging.getLogger('health')
 logging.basicConfig(level=logging.INFO)
+# На уровне INFO httpx пишет в журнал полный адрес запроса, а в нём токен бота.
+logging.getLogger('httpx').setLevel(logging.WARNING)
 
 pending = deque(maxlen=MAX_PENDING_MESSAGES)
 
@@ -59,6 +63,19 @@ async def flush(bot, chat_id):
 def fmt(sec):
     """Форматирование длительности в секундах для текста уведомления."""
     return f'{int(sec // 60)} мин' if sec >= 60 else f'{int(sec)} с'
+
+
+def log_event(old, new, seconds):
+    """Запись перехода между состояниями в CSV-файл для статистики."""
+    try:
+        with open(EVENTS_CSV, 'a', newline='', encoding='utf-8') as file:
+            writer = csv.writer(file)
+            if file.tell() == 0:
+                writer.writerow(['ts', 'from', 'to', 'seconds_in_previous_state'])
+            timestamp = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+            writer.writerow([timestamp, old or '', new, round(seconds)])
+    except OSError as exc:
+        log.warning('Не удалось записать событие в %s: %s', EVENTS_CSV, exc)
 
 
 def _positive_float(name):
@@ -142,6 +159,7 @@ async def main():
                     message = {
                         ('OFF', 'STARTING'): '⚡ Питание включено, хост загружается',
                         ('STARTING', 'ONLINE'): '✅ Хост загрузился',
+                        ('OFF', 'ONLINE'): '✅ Хост включён и доступен',
                         ('DOWN', 'ONLINE'): f'✅ Хост снова доступен (простой {duration})',
                         ('ONLINE', 'DOWN'): (
                             '🔴 Хост не отвечает: питание включено, '
@@ -154,6 +172,7 @@ async def main():
                     }.get((state, new))
                     if message:
                         notify(message)
+                log_event(state, new, now - since)
                 state, since = new, now
 
             await flush(bot, chat_id)
