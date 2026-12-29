@@ -1,0 +1,8 @@
+[Unit]
+Description=Append PiKVM metrics to a CSV file
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/wifi-guard
+Nice=10
+ExecStart=/usr/local/bin/kvm-stats.sh

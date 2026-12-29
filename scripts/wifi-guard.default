@@ -1,0 +1,3 @@
+# Настройки wifi-guard и kvm-stats. Скопируйте файл в /etc/default/wifi-guard.
+GW=192.168.1.1
+CON="имя подключения из nmcli connection show"

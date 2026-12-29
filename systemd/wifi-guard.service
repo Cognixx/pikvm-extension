@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Wi-Fi connectivity and restore it
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/wifi-guard
+StateDirectory=wifi-guard
+ExecStart=/usr/local/bin/wifi-guard.sh

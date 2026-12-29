@@ -1,0 +1,14 @@
+[Unit]
+Description=PiKVM OLED status display
+After=network-online.target kvmd.service
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/pikvm-extension
+ExecStart=%h/pikvm-extension/venv/bin/python %h/pikvm-extension/display.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
