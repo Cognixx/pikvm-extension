@@ -16,10 +16,34 @@
 - PiKVM с доступом к GPIO и I2C.
 - Python 3.10 или новее; целевая среда проекта — Python 3.11.
 - OLED-дисплей SSD1306 128×64 на I2C, адрес `0x3C`.
-- Кнопка, подключённая к GPIO BCM; пример в `.env.example` использует GPIO 17.
+- Кнопка, подключённая к GPIO BCM; пример в `.env.example` использует GPIO 23.
 - Доступ к API Proxmox и Telegram-бот для уведомлений.
 
 Физические GPIO, I2C и OLED-тесты требуют устройства PiKVM. Модульные тесты используют моки и не обращаются к оборудованию или реальным API.
+
+## Подключение
+
+ПДГМ и ВДГМ — модули оптронной развязки для кнопок и индикаторов F_PANEL.
+
+| Сигнал | GPIO BCM | Контакт разъёма | Модуль |
+| --- | --- | --- | --- |
+| `PWR_SW` | 27 | 13 | ПДГМ |
+| `RST_SW` | 17 | 11 | ПДГМ |
+| GND | — | 14 | ПДГМ |
+| `PWR_LED` | 18 | 12 | ВДГМ |
+| `HDD_LED` | 4 | 7 | ВДГМ |
+| 3,3 В | — | 17 | ВДГМ |
+| Кнопка дисплея | 23 | 16 | второй контакт кнопки на GND |
+
+Эти же номера должны стоять в `/etc/kvmd/override.yaml`, а номер кнопки в `BUTTON_PIN` файла `.env`.
+
+После подачи питания GPIO4 подтянут к 3,3 В, а GPIO18 к земле. Без настройки GPIO4 читается как единица, даже если индикатор не горит. Поэтому в `/boot/firmware/config.txt` нужна строка:
+
+```ini
+gpio=4,18=ip,pd
+```
+
+После изменения `config.txt` плату нужно перезагрузить. Проверить входы можно командой `pinctrl get 4,18`.
 
 ## Установка
 
@@ -186,6 +210,14 @@ sudo patch --dry-run -d "$KVMD_ROOT" -p1 < patches/kvmd-3.291-ch9329-reset.patch
 sudo patch -d "$KVMD_ROOT" -p1 < patches/kvmd-3.291-ch9329-reset.patch
 sudo systemctl restart kvmd
 sudo journalctl -u kvmd -n 50 --no-pager
+```
+
+Если на устройстве уже стоит первая версия патча (коммит `f5323a2`), новая поверх неё не применится. Сначала снимите старую, потом установите новую:
+
+```bash
+git show f5323a2:patches/kvmd-3.291-ch9329-reset.patch | sudo patch -R -d "$KVMD_ROOT" -p1
+sudo patch -d "$KVMD_ROOT" -p1 < patches/kvmd-3.291-ch9329-reset.patch
+sudo systemctl restart kvmd
 ```
 
 Для отката восстановите исходные файлы и перезапустите `kvmd`:
