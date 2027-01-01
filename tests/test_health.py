@@ -1,11 +1,16 @@
 """Тесты определения состояния хоста для мониторинга."""
 
 import csv
+import json
 import logging
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+from telegram.error import NetworkError
+from telegram.request import BaseRequest
 
 import health
 
@@ -122,6 +127,69 @@ class LogEventTests(unittest.TestCase):
                 self.assertLogs('health', level='WARNING'),
             ):
                 health.log_event('ONLINE', 'OFF', 10)
+
+
+class StopLoop(Exception):
+    """Остановка бесконечного цикла в тесте."""
+
+
+class FlakyTelegram(BaseRequest):
+    """HTTP-клиент, у которого первые запросы к Telegram завершаются ошибкой связи."""
+
+    read_timeout = 5
+
+    def __init__(self, failures):
+        self.failures = failures
+        self.methods = []
+
+    async def initialize(self):
+        """Соединение в тесте не открывается."""
+
+    async def shutdown(self):
+        """Закрывать в тесте нечего."""
+
+    async def do_request(self, url, method, request_data=None, **kwargs):
+        self.methods.append(url.rsplit('/', 1)[1])
+        if len(self.methods) <= self.failures:
+            raise NetworkError('нет связи')
+        message = {'message_id': 1, 'date': 0, 'chat': {'id': 1, 'type': 'private'}}
+        return 200, json.dumps({'ok': True, 'result': message}).encode()
+
+
+class MainLoopTests(unittest.IsolatedAsyncioTestCase):
+    """Проверки основного цикла."""
+
+    async def test_monitoring_works_while_telegram_is_unavailable(self):
+        telegram = FlakyTelegram(failures=2)
+        settings = {
+            'TG_TOKEN': '1:test',
+            'TG_CHAT_ID': '1',
+            'POLL': '30',
+            'BOOT_GRACE': '600',
+            'DOWN_AFTER': '120',
+            'KVMD_FAIL_ALERT': '10',
+        }
+        with (
+            patch.dict(os.environ, settings),
+            patch.object(health, 'HTTPXRequest', return_value=telegram),
+            patch.object(health.hoststate, 'kvmd_power', return_value=True),
+            patch.object(health.proxmox, 'node_status', return_value={}),
+            patch.object(health, 'log_event') as log_event,
+            # Цикл проходит три раза: в двух первых связи нет, в третьем она появляется.
+            patch.object(
+                health.asyncio,
+                'sleep',
+                AsyncMock(side_effect=[None, None, StopLoop]),
+            ),
+            self.assertLogs('health', level='WARNING') as logs,
+            self.assertRaises(StopLoop),
+        ):
+            await health.main()
+
+        self.assertEqual(log_event.call_args.args[:2], (None, 'ONLINE'))
+        self.assertEqual(telegram.methods, ['sendMessage'] * 3)
+        self.assertEqual(len(logs.output), 2)
+        self.assertFalse(health.pending)
 
 
 class LoggingTests(unittest.TestCase):

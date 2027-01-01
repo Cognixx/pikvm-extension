@@ -120,14 +120,13 @@ async def main():
     if kvmd_fail_alert <= 0:
         raise ValueError('Значение KVMD_FAIL_ALERT должно быть больше нуля')
 
-    proxy = os.getenv('TG_PROXY')
-    bot = Bot(
-        token,
-        request=HTTPXRequest(proxy=proxy) if proxy else None,
-    )
+    request = HTTPXRequest(proxy=os.getenv('TG_PROXY') or None)
+    bot = Bot(token, request=request)
     state, since, fail_since, kvmd_fail = None, time.monotonic(), None, 0
 
-    async with bot:
+    # Bot.initialize() сразу обращается к Telegram и без связи завершил бы службу.
+    # Поэтому открывается только HTTP-клиент, а сообщения ждут связи в очереди.
+    async with request:
         while True:
             now = time.monotonic()
             power = await asyncio.to_thread(hoststate.kvmd_power)
